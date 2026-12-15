@@ -18,6 +18,7 @@ const css=`
 .hostform{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px}
 .hostform label{display:grid;gap:4px;font-size:12px;color:var(--mute);font-weight:600}
 .hostform input,.hostform select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:9px 10px;font:inherit}
+.whochip .wx{position:absolute;left:-9px;top:-9px;width:20px;height:20px;border-radius:50%;border:1px solid rgba(60,207,126,.6);background:#0a0f1c;color:#bff5d6;font-size:13px;line-height:1;display:grid;place-items:center;padding:0;cursor:pointer}
 .whochip{top:calc(296px + env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));font-family:var(--f-mono);font-size:12px;background:rgba(4,7,14,.78);border:1px solid rgba(60,207,126,.5);border-radius:6px;padding:5px 10px;color:#bff5d6;pointer-events:auto;cursor:pointer}
 @media (max-width:720px){.whochip{top:calc(140px + env(safe-area-inset-top,0px));right:max(8px,env(safe-area-inset-right,0px));font-size:10.5px;padding:3px 7px}}
 #dealNote{top:auto;bottom:calc(90px + env(safe-area-inset-bottom,0px));border-color:var(--gold)}
@@ -214,7 +215,9 @@ function onSync(list){const now={};list.forEach(p=>{if(p&&p.uid&&p.uid!==MP.uid)
   loadParties(Object.keys(now).filter(u=>!MP.profiles[u]));updateWho()}
 MP.goneT={};
 function rebuildBooth(v){const D=showData;if(!D||!scene||S.view!=='room')return;const i=(D.vendors||[]).indexOf(v.id);if(i<0)return;removeBoothAt(i);const [x,z]=slotPos(i);buildBooth(v,x,z);try{syncBooth(v)}catch(e){}}
-function updateWho(){const n=Object.keys(MP.peers).length,el=$('#whochip');if(!el)return;el.hidden=S.view!=='room';el.textContent=n?`${n} real ${n===1?'person':'people'} here`:(innerWidth<720?'Only you · invite friends':'Only you so far · invite friends');placeWho()}
+function updateWho(){const n=Object.keys(MP.peers).length,el=$('#whochip');if(!el)return;el.hidden=S.view!=='room'||!!ME?.hideWho;el.innerHTML=`<button class="wx" data-act="whoHide" aria-label="Hide this">×</button><span>${n?`${n} real ${n===1?'person':'people'} here`:(innerWidth<720?'Only you · invite friends':'Only you so far · invite friends')}</span>`;placeWho()}
+ACT.whoHide=()=>{ME.hideWho=1;save();updateWho();toast('Hidden. Menu → People here shows who’s around.')};
+ACT.whoShow=()=>{ME.hideWho=0;save();updateWho();ACT.whoList&&ACT.whoList()};
 function placeWho(){const el=$('#whochip'),w=$('#wchip');if(!el||!w||el.hidden)return;if(innerWidth>=720){el.style.top='';return}const r=w.getBoundingClientRect();if(r.height)el.style.top=(r.bottom+6)+'px'}
 window.addEventListener('resize',()=>setTimeout(placeWho,50));setInterval(placeWho,2000);
 ACT.whoList=()=>{const ps=Object.values(MP.peers);openModal(`<div class="sec"><span class="eyebrow">Real people in ${esc(showData?.name||'this show')}</span><h2>${ps.length?`${ps.length} here with you`:'Just you right now'}</h2>
@@ -587,6 +590,14 @@ const _ca2=window.confirmAll;window.confirmAll=ACT.confirmAll=function(){const r
    few dozen listeners; a relay service (LiveKit/Daily) is the step up for big crowds. */
 const STG=window.STG={host:null,hostName:'',speakers:[],hands:[],invites:[],muted:{},live:false,seen:0};
 const STGP=window.STGP={};let stgRole=null,stgZoneWas=false,stgTapNeeded=false;
+/* speakers' cameras: small, low-bitrate video so a phone can send it to a room */
+async function stgCam(){if(STG.cam||STG.camErr)return STG.cam;try{STG.cam=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:15,max:20},facingMode:'user'}});
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=STG.cam;v.play().catch(()=>{});STG.myVid=v;STG.cam.getVideoTracks().forEach(t=>t.enabled=!STG.camOff?.[MP.uid]);renderStage(true)}
+  catch(e){STG.camErr=e?.name||'blocked';toast('Camera isn’t available, so people will see your initials.')}return STG.cam}
+function stgCamStop(){try{STG.cam&&STG.cam.getTracks().forEach(t=>t.stop())}catch(e){}STG.cam=null;STG.myVid=null;STG.camErr=null}
+const streamOf=u=>u===MP.uid?STG.cam:(STGP[u]?.vstream||null);
+const vidOf=u=>u===MP.uid?STG.myVid:STGP[u]?.vid;
+const hasVid=u=>{const v=vidOf(u);return !!(v&&v.readyState>=2&&v.videoWidth&&!STG.camOff?.[u])};
 const STAGE_SPOTS=[0,-1.6,1.6,-3.2,3.2,-4.8],STAGE_MAX=6;
 const stgInZone=p=>!!p&&p.z<-20.2&&Math.abs(p.x)<24.5&&!(p.y>2.5);
 const meInStage=()=>S.view==='room'&&!!player&&stgInZone(player.position);
@@ -596,7 +607,7 @@ const roleOf=u=>STG.live&&STG.speakers.some(x=>x.uid===u)?'spk':'aud';
 function peerInStage(u){const r=MP.ra[u];return !!(r&&r.t&&performance.now()-(r.seen||0)<9000&&stgInZone(r.t))}
 function crowdIds(){return Object.keys(MP.peers).filter(u=>u!==MP.uid&&peerInStage(u)&&roleOf(u)==='aud')}
 function canHostHere(){const sh=SHOWS.find(x=>x.id===showData?.id);if(sh&&sh.db&&sh.hostId)return sh.hostId===MP.uid;return true}
-function stgState(){return {host:STG.host,hostName:STG.hostName,speakers:STG.speakers,hands:STG.hands,invites:STG.invites,muted:STG.muted,live:STG.live}}
+function stgState(){return {host:STG.host,hostName:STG.hostName,speakers:STG.speakers,hands:STG.hands,invites:STG.invites,muted:STG.muted,camOff:STG.camOff||{},live:STG.live}}
 function stgSend(p){sendRoom('stg',p)}
 function stgPush(){if(STG.host!==MP.uid)return;stgSend({t:'state',s:stgState()});STG.seen=Date.now();stgApply()}
 function onStg(d){const from=d.from;
@@ -605,7 +616,7 @@ function onStg(d){const from=d.from;
     if(STG.host===MP.uid&&STG.live&&x.live&&x.host!==MP.uid&&MP.uid<x.host){stgPush();return}/* two hosts at once: lower id keeps it */
     if(!x.live&&STG.live&&STG.host!==from)return;/* an old host's "ended" can't end someone else's stage */
     const was={spk:amSpk(),inv:STG.invites.includes(MP.uid),live:STG.live};
-    Object.assign(STG,{host:x.host,hostName:x.hostName||'',speakers:x.speakers||[],hands:x.hands||[],invites:x.invites||[],muted:x.muted||{},live:!!x.live,seen:Date.now()});
+    Object.assign(STG,{host:x.host,hostName:x.hostName||'',speakers:x.speakers||[],hands:x.hands||[],invites:x.invites||[],muted:x.muted||{},camOff:x.camOff||{},live:!!x.live,seen:Date.now()});
     stgApply(was);return}
   if(d.t==='sync'){if(amHost())stgSend({t:'state',s:stgState()});return}
   if(d.to!==MP.uid||!amHost())return;/* everything below is a request to the host */
@@ -615,23 +626,27 @@ function onStg(d){const from=d.from;
     if(STG.speakers.length>=STAGE_MAX){toast(`The stage is full (${STAGE_MAX} speakers)`);return stgPush()}if(!STG.speakers.some(x=>x.uid===from))STG.speakers.push({uid:from,name});toast(`${name} is on stage`);stgPush()}
   else if(d.t==='decline'){STG.invites=STG.invites.filter(u=>u!==from);toast(`${name}: not right now`);stgPush()}
   else if(d.t==='leave'){STG.speakers=STG.speakers.filter(x=>x.uid!==from);STG.hands=STG.hands.filter(h=>h.uid!==from);stgPush()}
-  else if(d.t==='mute'){STG.muted[from]=!!d.on;stgPush()}}
+  else if(d.t==='mute'){STG.muted[from]=!!d.on;stgPush()}
+  else if(d.t==='cam'){(STG.camOff=STG.camOff||{})[from]=!!d.off;stgPush()}}
 /* react to a new stage state: walk up, step down, show the invite, redraw */
 function stgApply(was={}){
+  {const me=roleOf(MP.uid);if(me!==stgRole){Object.keys(STGP).forEach(closeSP);stgRole=me}}
   if(amSpk()){const i=STG.speakers.findIndex(x=>x.uid===MP.uid);if(!S.stg||S.stg.i!==i)goOnStage(i,!S.stg)}
   else if(S.stg)stepOffStage(STG.live?'You’re back in the audience':'The stage ended');
   if(STG.invites.includes(MP.uid)&&!was.inv){toast(`${STG.hostName||'The host'} invited you on stage`);try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}}
   if(was.live&&!STG.live&&!amHost())toast('The stage ended');
   if(VOICE.stream&&amSpk())VOICE.stream.getAudioTracks().forEach(t=>t.enabled=!STG.muted[MP.uid]);
+  if(STG.cam&&amSpk())STG.cam.getVideoTracks().forEach(t=>t.enabled=!STG.camOff?.[MP.uid]);
+  if(!amSpk()&&STG.cam)stgCamStop();
   renderStage(true)}
 function goOnStage(i,first){if(S.sat)standUp();if(S.tv)try{closeTable()}catch(e){}if(S.side)try{closeDrawer()}catch(e){}
   const x=STAGE_SPOTS[i]??0;player.userData.path=[];player.userData.vy=0;player.position.set(x,1.1,-43.1);player.rotation.y=0;seatPose(player,false);
   S.stg={i,x,cx:0,cy:5.2,cz:-49.2};cam.fp=false;cam.yaw=Math.PI;cam.look=.3;
-  if(first){requestMic().then(ok=>{if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>t.enabled=!STG.muted[MP.uid]);if(!ok)toast('Your mic is off, so the crowd can’t hear you. Allow the microphone to talk.')});toast(amHost()?'You’re live. Everyone at the stage can hear you.':'You’re on stage. Everyone at the stage can hear you.')}}
+  if(first){stgCam();requestMic().then(ok=>{if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>t.enabled=!STG.muted[MP.uid]);if(!ok)toast('Your mic is off, so the crowd can’t hear you. Allow the microphone to talk.')});toast(amHost()?'You’re live. Everyone at the stage can hear you.':'You’re on stage. Everyone at the stage can hear you.')}}
 function stepOffStage(msg){const x=S.stg?S.stg.x:0;S.stg=null;try{resizeWorld()}catch(e){}player.position.set(x,0,-40.9);player.rotation.y=Math.PI;cam.yaw=0;cam.look=.1;if(msg)toast(msg)}
 /* ---- host controls ---- */
 ACT.stgStart=()=>{if(STG.live&&STG.host!==MP.uid)return toast(`${STG.hostName} is already hosting the stage`);if(!canHostHere())return toast('Only this show’s host can start the stage');
-  Object.assign(STG,{live:true,host:MP.uid,hostName:ME.name,speakers:[{uid:MP.uid,name:ME.name}],hands:[],invites:[],muted:{}});STG.invT={};stgPush()};
+  Object.assign(STG,{live:true,host:MP.uid,hostName:ME.name,speakers:[{uid:MP.uid,name:ME.name}],hands:[],invites:[],muted:{},camOff:{}});STG.invT={};stgPush()};
 ACT.stgEnd=()=>{if(!amHost())return;closeModal();STG.live=false;STG.speakers=[];STG.hands=[];STG.invites=[];stgPush();toast('You ended the stage')};
 ACT.stgBring=uid=>{if(!amHost())return;if(STG.speakers.length+STG.invites.length>=STAGE_MAX)return toast(`The stage holds ${STAGE_MAX} speakers. Move someone down first.`);
   if(!STG.invites.includes(uid)){STG.invites.push(uid);(STG.invT=STG.invT||{})[uid]=Date.now()}toast(`Invited ${nameOf(uid)} up`);stgPush();if(!$('#modal').hidden)stgPanel()};
@@ -654,28 +669,31 @@ ACT.stgAccept=()=>{if(!STG.invites.includes(MP.uid))return;stgSend({t:'accept',t
 ACT.stgDecline=()=>{stgSend({t:'decline',to:STG.host,name:ME.name});STG.invites=STG.invites.filter(u=>u!==MP.uid);renderStage(true)};
 ACT.stgLeave=()=>{if(amHost())return stgPanel();stgSend({t:'leave',to:STG.host,name:ME.name});STG.speakers=STG.speakers.filter(x=>x.uid!==MP.uid);stgApply()};
 ACT.stgMute=()=>{if(!amSpk())return;const on=!STG.muted[MP.uid];STG.muted[MP.uid]=on;if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>t.enabled=!on);if(amHost())stgPush();else{stgSend({t:'mute',to:STG.host,on});renderStage(true)}};
+ACT.stgCamT=()=>{if(!amSpk())return;const off=!STG.camOff?.[MP.uid];(STG.camOff=STG.camOff||{})[MP.uid]=off;if(STG.cam)STG.cam.getVideoTracks().forEach(t=>t.enabled=!off);else if(!off)stgCam();if(amHost())stgPush();else{stgSend({t:'cam',to:STG.host,off});renderStage(true)}};
 ACT.stgTap=()=>{stgTapNeeded=false;Object.values(STGP).forEach(P=>P.audio&&P.audio.play().catch(()=>{}));renderStage(true)};
 /* ---- live audio ---- */
-function closeSP(u){const P=STGP[u];if(!P)return;try{P.pc.close()}catch(e){}if(P.audio)P.audio.srcObject=null;delete STGP[u]}
+function closeSP(u){const P=STGP[u];if(!P)return;try{P.pc.close()}catch(e){}if(P.audio)P.audio.srcObject=null;if(P.vid)P.vid.srcObject=null;delete STGP[u]}
 function startSP(u,caller,pid){closeSP(u);const pc=new RTCPeerConnection({iceServers:ICE}),P=STGP[u]={pc,uid:u,pid:pid||Math.random().toString(36).slice(2,10),rr:roleOf(u),q:[],level:0,t0:Date.now(),chain:Promise.resolve()};
   pc.onicecandidate=e=>{if(e.candidate)stgSend({t:'rtc',to:u,pid:P.pid,cand:e.candidate.toJSON()})};
-  pc.ontrack=e=>{const st=e.streams[0]||new MediaStream([e.track]);if(!P.audio){P.audio=new Audio();P.audio.autoplay=true;P.audio.playsInline=true}P.audio.srcObject=st;P.audio.play().catch(()=>{stgTapNeeded=true;renderStage(true)});
+  pc.ontrack=e=>{if(e.track.kind==='video'){const ms=new MediaStream([e.track]);P.vstream=ms;const v=P.vid||document.createElement('video');v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=ms;v.play().catch(()=>{});P.vid=v;v.onloadeddata=()=>renderStage(true);return}
+    const st=new MediaStream([e.track]);if(!P.audio){P.audio=new Audio();P.audio.autoplay=true;P.audio.playsInline=true}P.audio.srcObject=st;P.audio.play().catch(()=>{stgTapNeeded=true;renderStage(true)});
     try{const C=window.AudioContext||window.webkitAudioContext;RTC.ctx=RTC.ctx||new C();const src=RTC.ctx.createMediaStreamSource(st);P.an=RTC.ctx.createAnalyser();P.an.fftSize=512;P.buf=new Uint8Array(512);src.connect(P.an)}catch(err){}};
-  pc.onconnectionstatechange=()=>{P.state=pc.connectionState;if(pc.connectionState==='failed')closeSP(u)};
-  P.chain=P.chain.then(async()=>{if(roleOf(MP.uid)==='spk'){await requestMic();if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>{t.enabled=!STG.muted[MP.uid];pc.addTrack(t,VOICE.stream)});else if(caller)pc.addTransceiver('audio',{direction:'recvonly'})}
+  pc.onconnectionstatechange=()=>{P.state=pc.connectionState;if(pc.connectionState==='failed')closeSP(u);if(pc.connectionState==='connected'&&P.vsnd){try{const p=P.vsnd.getParameters();if(!p.encodings||!p.encodings.length)p.encodings=[{}];p.encodings[0].maxBitrate=180000;P.vsnd.setParameters(p).catch(()=>{})}catch(e){}}};
+  P.chain=P.chain.then(async()=>{if(roleOf(MP.uid)==='spk'){await requestMic();await stgCam();if(pc.signalingState==='closed'||STGP[u]!==P)return;if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>{t.enabled=!STG.muted[MP.uid];pc.addTrack(t,VOICE.stream)});else if(caller)pc.addTransceiver('audio',{direction:'recvonly'});
+      if(STG.cam)STG.cam.getVideoTracks().forEach(t=>{const snd=pc.addTrack(t,STG.cam);P.vsnd=snd})}
     else if(caller)pc.addTransceiver('audio',{direction:'recvonly'});
-    if(caller){const off=await pc.createOffer();await pc.setLocalDescription(off);stgSend({t:'rtc',to:u,pid:P.pid,sdp:pc.localDescription.toJSON()})}}).catch(e=>console.error(e));
+    if(caller&&pc.signalingState!=='closed'&&STGP[u]===P){const off=await pc.createOffer();await pc.setLocalDescription(off);stgSend({t:'rtc',to:u,pid:P.pid,sdp:pc.localDescription.toJSON()})}}).catch(e=>{if(pc.signalingState!=='closed')console.error(e)});
   return P}
 function onStageRtc(d){let P=STGP[d.from];
   if(d.sdp&&d.sdp.type==='offer'){if(!STG.live||(!meInStage()&&!amSpk()))return;P=startSP(d.from,false,d.pid)}
   if(!P||P.pid!==d.pid)return;
-  P.chain=P.chain.then(async()=>{const pc=P.pc;if(d.sdp){await pc.setRemoteDescription(d.sdp);if(d.sdp.type==='offer'){const a=await pc.createAnswer();await pc.setLocalDescription(a);stgSend({t:'rtc',to:d.from,pid:P.pid,sdp:pc.localDescription.toJSON()})}
+  P.chain=P.chain.then(async()=>{const pc=P.pc;if(pc.signalingState==='closed'||STGP[d.from]!==P)return;if(d.sdp){await pc.setRemoteDescription(d.sdp);if(d.sdp.type==='offer'){const a=await pc.createAnswer();await pc.setLocalDescription(a);stgSend({t:'rtc',to:d.from,pid:P.pid,sdp:pc.localDescription.toJSON()})}
       for(const x of P.q)await pc.addIceCandidate(x).catch(()=>{});P.q=[]}
-    if(d.cand){if(pc.remoteDescription)await pc.addIceCandidate(d.cand).catch(()=>{});else P.q.push(d.cand)}}).catch(e=>console.error(e))}
+    if(d.cand){if(pc.remoteDescription)await pc.addIceCandidate(d.cand).catch(()=>{});else P.q.push(d.cand)}}).catch(e=>{if(P.pc.signalingState!=='closed')console.error(e)})}
 function stageTargets(){if(!STG.live||!(meInStage()||amSpk()))return [];const ids=Object.keys(MP.peers).filter(u=>u!==MP.uid);
   return roleOf(MP.uid)==='spk'?ids.filter(u=>roleOf(u)==='spk'||peerInStage(u)):ids.filter(u=>roleOf(u)==='spk')}
 function stageTick(){
-  if(S.view!=='room'||!MP.room){if(STG.live&&amHost()){STG.live=false;stgPush()}else if(amSpk())stgSend({t:'leave',to:STG.host,name:ME.name});Object.keys(STGP).forEach(closeSP);if(S.stg)S.stg=null;STG.live=false;stgRole=null;renderStage();return}
+  if(S.view!=='room'||!MP.room){if(STG.live&&amHost()){STG.live=false;stgPush()}else if(amSpk())stgSend({t:'leave',to:STG.host,name:ME.name});Object.keys(STGP).forEach(closeSP);if(S.stg)S.stg=null;if(STG.cam)stgCamStop();STG.live=false;stgRole=null;renderStage();return}
   const inZ=meInStage();if(inZ&&!stgZoneWas)stgSend({t:'sync'});stgZoneWas=inZ;
   if(amHost()){let ch=false;const here=u=>u===MP.uid||!!MP.peers[u];
     const sp=STG.speakers.filter(x=>here(x.uid)),hd=STG.hands.filter(h=>here(h.uid)&&roleOf(h.uid)!=='spk'),iv=STG.invites.filter(u=>here(u)&&Date.now()-((STG.invT||{})[u]||Date.now())<45000);
@@ -684,7 +702,7 @@ function stageTick(){
   else if(STG.live&&(Date.now()-STG.seen>16000||(STG.host&&!MP.peers[STG.host]&&Date.now()-STG.seen>6000))){const was={live:true,spk:amSpk()};STG.live=false;STG.speakers=[];stgApply(was)}
   const me=roleOf(MP.uid);if(me!==stgRole){Object.keys(STGP).forEach(closeSP);stgRole=me}
   const want=new Set(stageTargets());
-  for(const u of Object.keys(STGP)){const P=STGP[u];if(!want.has(u)||P.rr!==roleOf(u)||(P.state!=='connected'&&Date.now()-P.t0>15000))closeSP(u)}
+  for(const u of Object.keys(STGP)){const P=STGP[u];if(!want.has(u)||P.rr!==roleOf(u)||(P.state!=='connected'&&Date.now()-P.t0>9000))closeSP(u)}
   for(const u of want){if(STGP[u])continue;if(me==='spk'&&(roleOf(u)==='aud'||MP.uid<u))startSP(u,true)}
   renderStage()}
 setInterval(stageTick,1000);
@@ -709,6 +727,19 @@ const STGCSS=document.createElement('style');STGCSS.textContent=`
 .stgrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.stgrow:last-child{border:0}
 .stgrow .av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:13px;color:#fff}
 .stgrow b{display:block;font-size:15px}.stgrow small{color:var(--mute);font-size:12.5px}.stgrow>span{display:flex;gap:6px}
+#stgBar .btn.ico{padding:8px 11px;font-size:16px}
+.stile i{position:relative;overflow:hidden}.stile i video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+body.onstage #joy,body.onstage .mobilebar{display:none!important}
+#stgPip{position:absolute;z-index:4;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(64px + env(safe-area-inset-bottom,0px));width:260px;display:grid;gap:6px;pointer-events:none}
+#stgPip .pm{position:relative;aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:#0b1222;border:2px solid rgba(120,150,210,.35);box-shadow:0 12px 30px rgba(0,0,0,.55)}
+#stgPip .pm.talk{border-color:var(--go);box-shadow:0 0 0 2px var(--go),0 12px 30px rgba(0,0,0,.55)}
+#stgPip .pm video{width:100%;height:100%;object-fit:cover;display:block}#stgPip .pm.novid video{display:none}
+#stgPip .pm i{display:none;position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%;place-items:center;font-style:normal;font-weight:800;font-size:22px;color:#fff}#stgPip .pm.novid i{display:grid}
+#stgPip .pm b{position:absolute;left:8px;bottom:6px;background:rgba(0,0,0,.6);padding:2px 8px;border-radius:999px;font-size:12px}
+#stgPip .pt{display:flex;gap:6px;overflow-x:auto}#stgPip .ptt{position:relative;width:56px;flex:none;display:grid;justify-items:center;gap:2px}
+#stgPip .ptt video,#stgPip .ptt span{width:56px;height:42px;border-radius:8px;object-fit:cover;display:grid;place-items:center;font-weight:800;font-size:13px;color:#fff;border:2px solid transparent}
+#stgPip .ptt video+span{display:none}#stgPip .ptt.talk video,#stgPip .ptt.talk span{border-color:var(--go)}#stgPip .ptt small{font-size:10.5px;color:var(--mute);max-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:720px),(pointer:coarse){#stgPip{width:min(46vw,190px);bottom:calc(214px + env(safe-area-inset-bottom,0px))}}
 body.stagelive #next,body.stagelive #onscreen,body.stagelive #caption,body.stagelive #whochip{display:none!important}
 body.stginv #offers{display:none!important}
 body.stagelive #offers{top:auto!important;bottom:calc(214px + env(safe-area-inset-bottom,0px))!important}
@@ -719,34 +750,55 @@ document.head.appendChild(STGCSS);
 let stgLastHTML='';
 function renderStage(force,mode){let tiles=$('#stgTiles'),bar=$('#stgBar');const w=$('#world');if(!w)return;
   if(!tiles){w.insertAdjacentHTML('beforeend','<div id="stgTiles" hidden></div><div id="stgBar" hidden></div>');tiles=$('#stgTiles');bar=$('#stgBar')}
-  const show=S.view==='room'&&(meInStage()||amSpk());document.body.classList.toggle('stagelive',show&&STG.live);
+  const show=S.view==='room'&&(meInStage()||amSpk());document.body.classList.toggle('stagelive',show&&STG.live);document.body.classList.toggle('onstage',!!(show&&amSpk()));stgPip();
   if(!show){tiles.hidden=bar.hidden=true;stgLastHTML='';document.body.classList.remove('stginv');return}
   const colorOf=u=>u===MP.uid?(ME.color||ACC_HEX()):(MP.peers[u]?.color||'#5a6a8a');
   const listening=crowdIds().length+(amSpk()?0:1),hands=STG.hands.length;
   const T=STG.live?`<div class="live"><span>● LIVE</span><b>${listening}</b><span>${listening===1?'LISTENER':'LISTENING'}</span></div>`+STG.speakers.map(x=>`<div class="stile ${x.uid===MP.uid?'me':''}" data-u="${x.uid}"><i style="background:${colorOf(x.uid)}">${esc(initials(x.name))}</i><b>${x.uid===MP.uid?'You':esc(x.name)}</b><small>${STG.muted[x.uid]?'🔇 muted':x.uid===STG.host?'Host':'&nbsp;'}</small></div>`).join(''):'';
   const myHand=STG.hands.some(h=>h.uid===MP.uid),inv=STG.invites.includes(MP.uid),muted=!!STG.muted[MP.uid];
+  const camOff=!!STG.camOff?.[MP.uid]||!STG.cam,micCam=`<button class="btn ${muted?'gold':'ghost'} ico" data-act="stgMute" aria-label="${muted?'Unmute':'Mute'}">${muted?'🔇':'🎙'}</button><button class="btn ${camOff?'gold':'ghost'} ico" data-act="stgCamT" aria-label="${camOff?'Turn camera on':'Turn camera off'}">${camOff?'🚫📷':'📷'}</button>`;
   let B='',cls='';
   if(!STG.live)B=canHostHere()?`<span class="t">Nothing live on stage<small>Go live and talk to everyone here</small></span><button class="btn gold" data-act="stgStart">🎙 Start the stage</button>`:`<span class="t">Nothing live on stage right now<small>The host will start it soon</small></span>`;
-  else if(amHost())B=`<button class="btn ${muted?'gold':'ghost'}" data-act="stgMute">${muted?'🔇 Unmute':'🎙 Mute'}</button><button class="btn gold" data-act="stgPanel">✋ Hands${hands?` · ${hands}`:''}</button><button class="btn ghost" data-act="stgPanel">Manage</button>`;
-  else if(amSpk())B=`<button class="btn ${muted?'gold':'ghost'}" data-act="stgMute">${muted?'🔇 Unmute':'🎙 Mute'}</button><button class="btn ghost" data-act="stgLeave">Leave stage</button>`;
+  else if(amHost())B=`${micCam}<button class="btn gold" data-act="stgPanel">✋ Hands${hands?` · ${hands}`:''}</button><button class="btn ghost" data-act="stgPanel">Manage</button>`;
+  else if(amSpk())B=`${micCam}<button class="btn ghost" data-act="stgLeave">Leave stage</button>`;
   else if(inv){cls='inv';B=mode==='accepting'?`<span class="t">Heading up…</span>`:`<span class="t">${esc(STG.hostName)} invited you on stage<small>Everyone here will hear you</small></span><button class="btn gold" data-act="stgAccept">Go on stage</button><button class="btn ghost" data-act="stgDecline">Not now</button>`}
   else B=`${stgTapNeeded?`<button class="btn gold" data-act="stgTap">🔊 Tap to hear the stage</button>`:`<span class="t">🔊 Listening${myHand?'<small>Your hand is up</small>':''}</span>`}<button class="btn ${myHand?'ghost':'gold'}" data-act="stgHand">${myHand?'Lower hand':'✋ Raise hand'}</button>`;
   document.body.classList.toggle('stginv',cls==='inv');
-  const html=T+'|'+cls+'|'+B;if(!force&&html===stgLastHTML)return;stgLastHTML=html;
-  tiles.innerHTML=T;tiles.hidden=!STG.live;bar.className=cls;bar.innerHTML=B;bar.hidden=false}
+  const html=T+'|'+cls+'|'+B+'|'+STG.speakers.map(x=>!!streamOf(x.uid)).join();if(!force&&html===stgLastHTML)return;stgLastHTML=html;
+  tiles.innerHTML=T;tiles.hidden=!STG.live;bar.className=cls;bar.innerHTML=B;bar.hidden=false;attachTileVids()}
+function attachTileVids(){document.querySelectorAll('#stgTiles .stile').forEach(el=>{const u=el.dataset.u,ms=streamOf(u),i=el.querySelector('i');if(!i)return;const old=i.querySelector('video');if(!ms||STG.camOff?.[u]){if(old)old.remove();return}if(old&&old.srcObject===ms)return;const v=old||document.createElement('video');v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=ms;v.play().catch(()=>{});if(!old)i.appendChild(v)})}
 function ACC_HEX(){return '#3db5ff'}
+/* speakers see everyone's camera bottom-left: whoever is talking big, everyone small */
+let pipActive=null,pipLoud={};
+function stgPip(){let el=$('#stgPip');const on=S.view==='room'&&amSpk()&&STG.speakers.length>0;
+  if(!el){if(!on)return;$('#world').insertAdjacentHTML('beforeend','<div id="stgPip" hidden><div class="pm"><video muted playsinline autoplay></video><b></b><i></i></div><div class="pt"></div></div>');el=$('#stgPip')}
+  el.hidden=!on;if(!on)return;
+  const now=Date.now();STG.speakers.forEach(x=>{const l=x.uid===MP.uid?(STG.myLevel||0):peerLevel(x.uid);if(l>.045&&!STG.muted[x.uid])pipLoud[x.uid]=now});
+  const cand=STG.speakers.filter(x=>x.uid!==MP.uid&&now-(pipLoud[x.uid]||0)<1500).sort((a,b)=>(pipLoud[b.uid]||0)-(pipLoud[a.uid]||0));
+  if(cand[0])pipActive=cand[0].uid;else if(!STG.speakers.some(x=>x.uid===pipActive))pipActive=(STG.speakers.find(x=>x.uid!==MP.uid)||STG.speakers[0]).uid;
+  const m=el.querySelector('.pm'),mv=m.querySelector('video'),ms=streamOf(pipActive),sp=STG.speakers.find(x=>x.uid===pipActive);
+  if(mv.srcObject!==ms){mv.srcObject=ms||null;if(ms)mv.play().catch(()=>{})}
+  m.classList.toggle('novid',!hasVid(pipActive));m.classList.toggle('talk',now-(pipLoud[pipActive]||0)<700);
+  m.querySelector('b').textContent=sp?(pipActive===MP.uid?'You':sp.name):'';const ini=m.querySelector('i');ini.textContent=sp?initials(sp.name):'';ini.style.background=pipActive===MP.uid?(ME.color||'#3db5ff'):(MP.peers[pipActive]?.color||'#5a6a8a');
+  const pt=el.querySelector('.pt'),key=STG.speakers.map(x=>x.uid+(streamOf(x.uid)?1:0)+(STG.camOff?.[x.uid]?1:0)).join();
+  if(pt.dataset.k!==key){pt.dataset.k=key;pt.innerHTML=STG.speakers.map(x=>`<div class="ptt" data-u="${x.uid}"><span>${esc(initials(x.name))}</span><small>${x.uid===MP.uid?'You':esc(x.name.split(' ')[0])}</small></div>`).join('');
+    pt.querySelectorAll('.ptt').forEach(t=>{const u=t.dataset.u,s=streamOf(u);t.querySelector('span').style.background=u===MP.uid?(ME.color||'#3db5ff'):(MP.peers[u]?.color||'#5a6a8a');if(s&&!STG.camOff?.[u]){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=s;v.play().catch(()=>{});t.prepend(v)}})}
+  pt.querySelectorAll('.ptt').forEach(t=>t.classList.toggle('talk',now-(pipLoud[t.dataset.u]||0)<700))}
+setInterval(()=>{if(S.view==='room'&&amSpk())stgPip()},300);
+function drawCover(x,v,dx,dy,dw,dh){const vw=v.videoWidth,vh=v.videoHeight,s=Math.max(dw/vw,dh/vh),sw=dw/s,sh=dh/s;try{x.drawImage(v,(vw-sw)/2,(vh-sh)/2,sw,sh,dx,dy,dw,dh)}catch(e){}}
+function rr(x,X,Y,W,H,r){x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+W,Y,X+W,Y+H,r);x.arcTo(X+W,Y+H,X,Y+H,r);x.arcTo(X,Y+H,X,Y,r);x.arcTo(X,Y,X+W,Y,r);x.closePath()}
 /* the big screen behind the stage shows who's speaking */
 window.stageScreen=function(x,w,h,t){if(!STG.live||!STG.speakers.length)return false;
   x.fillStyle='#05080f';x.fillRect(0,0,w,h);const g=x.createRadialGradient(w/2,h*.45,40,w/2,h*.45,w*.7);g.addColorStop(0,'#13223f');g.addColorStop(1,'#05080f');x.fillStyle=g;x.fillRect(0,0,w,h);
   x.fillStyle='#ff3b47';x.beginPath();x.arc(70,62,11,0,7);x.fill();x.fillStyle='#fff';x.font='800 34px Montserrat, Arial';x.textAlign='left';x.textBaseline='middle';x.fillText('LIVE ON STAGE',94,63);
   x.font='600 24px Figtree, Arial';x.fillStyle='#8f9bb6';x.textAlign='right';x.fillText(`Hosted by ${STG.hostName}`,w-60,63);
-  const n=STG.speakers.length,R=n<=2?120:n<=4?96:78,gap=R*2.7,x0=w/2-(n-1)*gap/2,cy=h*.5;
-  STG.speakers.forEach((sp,i)=>{const cx=x0+i*gap,u=sp.uid,l=u===MP.uid?STG.myLevel:peerLevel(u),talk=l>.04&&!STG.muted[u];
-    if(talk){x.strokeStyle='#3ccf7e';x.lineWidth=12;x.beginPath();x.arc(cx,cy,R+12+Math.sin(t*12)*3,0,7);x.stroke()}
-    x.fillStyle=u===MP.uid?(ME.color||'#3db5ff'):(MP.peers[u]?.color||'#5a6a8a');x.beginPath();x.arc(cx,cy,R,0,7);x.fill();
-    x.fillStyle='#fff';x.textAlign='center';x.font=`800 ${Math.round(R*.7)}px Montserrat, Arial`;x.fillText(initials(sp.name),cx,cy+4);
-    x.font='700 30px Figtree, Arial';x.fillText(sp.name.length>16?sp.name.slice(0,15)+'…':sp.name,cx,cy+R+44);
-    x.font='500 22px Figtree, Arial';x.fillStyle=STG.muted[u]?'#ff6b74':'#8f9bb6';x.fillText(STG.muted[u]?'Muted':u===STG.host?'Host':'Speaker',cx,cy+R+78)});
+  const n=STG.speakers.length,cols=n<=3?n:Math.ceil(n/2),rows=n<=3?1:2,TW=Math.min(380,(w-120-(cols-1)*28)/cols),TH=TW*.75,gy=rows===1?h*.5-TH/2-20:118,rowH=TH+70;
+  STG.speakers.forEach((sp,i)=>{const r=Math.floor(i/cols),c=i%cols,inRow=Math.min(cols,n-r*cols),X=w/2-(inRow*TW+(inRow-1)*28)/2+c*(TW+28),Y=gy+r*rowH,u=sp.uid,l=u===MP.uid?STG.myLevel:peerLevel(u),talk=l>.04&&!STG.muted[u];
+    x.save();rr(x,X,Y,TW,TH,18);x.clip();x.fillStyle=u===MP.uid?(ME.color||'#3db5ff'):(MP.peers[u]?.color||'#5a6a8a');x.fillRect(X,Y,TW,TH);
+    if(hasVid(u))drawCover(x,vidOf(u),X,Y,TW,TH);else{x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.font=`800 ${Math.round(TH*.36)}px Montserrat, Arial`;x.fillText(initials(sp.name),X+TW/2,Y+TH/2+4)}
+    x.restore();if(talk){x.strokeStyle='#3ccf7e';x.lineWidth=10;rr(x,X-5,Y-5,TW+10,TH+10,22);x.stroke()}
+    x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.font='700 28px Figtree, Arial';x.fillText(sp.name.length>18?sp.name.slice(0,17)+'…':sp.name,X+TW/2,Y+TH+28);
+    x.font='500 20px Figtree, Arial';x.fillStyle=STG.muted[u]?'#ff6b74':'#8f9bb6';x.fillText(STG.muted[u]?'Muted':u===STG.host?'Host':'Speaker',X+TW/2,Y+TH+54)});
   const hands=STG.hands.length;x.textAlign='center';x.font='600 24px Figtree, Arial';x.fillStyle='#8f9bb6';x.fillText(hands?`✋ ${hands} hand${hands>1?'s':''} up`:'Raise your hand to ask a question',w/2,h-48);return true};
 /* the stage drawer shows the real stage when it's live */
 const _rsess=window.renderSession;window.renderSession=function(el,key){if(key!=='stage'||!STG.live)return _rsess(el,key);

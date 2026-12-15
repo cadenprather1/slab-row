@@ -1733,17 +1733,17 @@ function openMap(){
   p.innerHTML=`<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2 style="font-size:24px;font-style:italic;text-transform:uppercase">${esc(D.name)} · Venue map</h2><button class="hbtn" data-act="closeMap">Close<span class="kbonly"> · M</span></button></div>
   <canvas id="bigmap" width="1040" height="1000"></canvas>
   <div class="eyebrow">Walk to</div>
-  <div class="dir">${[['desk','Ticket check-in','Grand Lobby'],['stage',D.stage?.title||'Main Stage','Main Stage · take a seat'],...D.rooms.map((r,i)=>['vip'+(i+1),r.title,`VIP Room ${i+1} · ${r.speaker}`]),['lounge','VIP Lounge','Up the grand stairs']].map(([id,t,s])=>`<div class="dirrow"><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div><button class="btn gold sm" data-act="walkTo" data-id="${id}">Walk</button></div>`).join('')}
-  ${booths.map(b=>{const v=b.v,q=S.q[v.id];return `<div class="dirrow"><div class="vava" style="background:${v.color};width:32px;height:32px;font-size:13px">${initials(v.name)}</div><div class="t"><b>${esc(v.name)}</b><span>${v.mode==='open'?'Open table':`Line · ${v.lineLen}`}${q?.state==='waiting'?` · you’re #${q.pos}`:q?.state==='turn'?' · your turn':''}${S.explored.has('b:'+v.id)?' · visited':''}</span></div><button class="btn ghost sm" data-act="walkTo" data-id="${v.id}">Walk</button></div>`}).join('')}</div></div>`;
+  <div class="dir">${[['desk','Ticket check-in','Grand Lobby'],['stage',D.stage?.title||'Main Stage','Main Stage · take a seat'],...D.rooms.map((r,i)=>['vip'+(i+1),r.title,`VIP Room ${i+1} · ${r.speaker}`]),['lounge','VIP Lounge','Up the grand stairs']].map(([id,t,s])=>`<div class="dirrow"><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div><button class="btn gold sm" data-act="walkTo" data-id="${id}">Go</button></div>`).join('')}
+  ${booths.map(b=>{const v=b.v,q=S.q[v.id];return `<div class="dirrow"><div class="vava" style="background:${v.color};width:32px;height:32px;font-size:13px">${initials(v.name)}</div><div class="t"><b>${esc(v.name)}</b><span>${v.mode==='open'?'Open table':`Line · ${v.lineLen}`}${q?.state==='waiting'?` · you’re #${q.pos}`:q?.state==='turn'?' · your turn':''}${S.explored.has('b:'+v.id)?' · visited':''}</span></div><button class="btn ghost sm" data-act="walkTo" data-id="${v.id}">Go</button></div>`}).join('')}</div></div>`;
   const cv=$('#bigmap'),c=cv.getContext('2d'),k=9.6;c.fillStyle='#060a14';c.fillRect(0,0,cv.width,cv.height);c.save();c.translate(33*k,52*k);drawZones(c,k,true);
   c.fillStyle=ORANGE;c.beginPath();c.arc(player.position.x*k,player.position.z*k,9,0,7);c.fill();c.restore();
 }
 /* ---------- find a card on the floor + want list ---------- */
 const qTokens=q=>String(q||'').toLowerCase().replace(/[^a-z0-9.\s]/g,' ').split(/\s+/).filter(Boolean);
 function cardWords(c){return qTokens([c.year,c.set,c.name,c.grade,c.num,c.parallel].filter(Boolean).join(' '))}
-function cardMatches(c,q){const t=qTokens(q);if(!t.length)return false;const w=cardWords(c);return t.every(x=>w.some(y=>y===x||(x.length>=3&&y.startsWith(x))))}
+function cardMatches(c,q){const t=qTokens(q);if(!t.length)return false;const w=cardWords(c);return t.every(x=>w.some(y=>y.startsWith(x)))}
 function floorHits(q){const out=[];if(S.view!=='room'||!player)return out;booths.forEach(b=>{const v=b.v;if(!v||v.mine)return;const cs=(v.inv||[]).filter(c=>!c.sold&&cardMatches(c,q));if(!cs.length)return;
-  const d=Math.round(Math.hypot(player.position.x-b.x,player.position.z-(b.z+2)));out.push({v,b,cs:cs.sort((a,c)=>a.price-c.price),d})});return out.sort((a,b)=>a.d-b.d)}
+  const d=Math.round(Math.hypot(player.position.x-b.x,player.position.z-(b.z+2)));out.push({v,b,cs:cs.sort((a,c)=>(!!a.box-!!c.box)||a.price-c.price),d})});return out.sort((a,b)=>a.d-b.d)}
 const wantsOf=()=>(ME.wants=ME.wants||[]);
 function renderFind(body){body=body||$('#dBody');if(!body||S.side!=='find')return;const q=S.findQ||'',ws=wantsOf();
   body.innerHTML=`<div class="sec" style="display:grid;gap:12px"><p class="mute" style="margin:0;font-size:13px">Search every table at this show. Try a player, a set, or a grade like “Okafor PSA 10”.</p>
@@ -1754,7 +1754,7 @@ function renderFind(body){body=body||$('#dBody');if(!body||S.side!=='find')retur
     <div class="wchips">${ws.length?ws.map((w,i)=>{const n=floorHits(w).reduce((t,h)=>t+h.cs.length,0);return `<span class="wchip ${n?'hit':''}"><button style="color:var(--ink);padding:0" data-act="findSet" data-id="${esc(w)}">${esc(w)}${n?` · <em>${n} here</em>`:''}</button><button data-act="wantDel" data-id="${i}" aria-label="Remove ${esc(w)}">×</button></span>`}).join(''):'<span class="mute" style="font-size:12.5px">Nothing yet. Search for a card, then save it.</span>'}</div></div></div>`;
   renderFindResults()}
 function renderFindResults(){const el=$('#fres');if(!el)return;const q=S.findQ||'';if(!qTokens(q).length){el.innerHTML='';return}const hits=floorHits(q),n=hits.reduce((t,h)=>t+h.cs.length,0);
-  el.innerHTML=`<div class="fres"><span class="eyebrow" style="font-size:11px">${n?`${n} card${n>1?'s':''} at ${hits.length} table${hits.length>1?'s':''}`:'Nobody at this show has that right now'}</span>${hits.map(h=>`<div class="fgrp"><div class="fgh"><div><b>${esc(h.v.name)}</b> <span class="mute">· ${h.d} m away${h.v.real?' · real vendor':''}</span></div><span style="display:flex;gap:6px"><button class="btn ghost sm" data-act="findWalk" data-id="${h.v.id}">Walk there</button><button class="btn gold sm" data-act="findOpen" data-id="${h.v.id}">Their table</button></span></div>
+  el.innerHTML=`<div class="fres"><span class="eyebrow" style="font-size:11px">${n?`${n} card${n>1?'s':''} at ${hits.length} table${hits.length>1?'s':''}`:'Nobody at this show has that right now'}</span>${hits.map(h=>`<div class="fgrp"><div class="fgh"><div><b>${esc(h.v.name)}</b> <span class="mute">· ${h.d} m away${h.v.real?' · real vendor':''}</span></div><span style="display:flex;gap:6px"><button class="btn ghost sm" data-act="findWalk" data-id="${h.v.id}">Go there</button><button class="btn gold sm" data-act="findOpen" data-id="${h.v.id}">Their table</button></span></div>
     ${h.cs.slice(0,6).map(c=>`<div class="frow"><div class="nm"><b>${esc(c.name)}</b><span>${esc([c.year,c.set].filter(Boolean).join(' '))} · ${esc(c.grade)} ${vsTag(c)}</span></div><span class="pr">${money(c.price)}</span><button class="btn ghost sm" data-act="findView" data-id="${h.v.id}|${c.id}">View</button></div>`).join('')}${h.cs.length>6?`<span class="mute" style="font-size:12px">+${h.cs.length-6} more at this table</span>`:''}</div>`).join('')}</div>`}
 document.addEventListener('input',e=>{if(e.target&&e.target.id==='findq'){S.findQ=e.target.value;renderFindResults();clearTimeout(renderFind.t);renderFind.t=setTimeout(()=>{if(document.activeElement?.id!=='findq')return;const pos=e.target.selectionStart;renderFind();const i=$('#findq');if(i){i.focus();try{i.setSelectionRange(pos,pos)}catch(_){}}},700)}});
 S.wantSeen=new Set();
@@ -1782,7 +1782,8 @@ function reportHTML(rep){const rev=rep.sells.reduce((t,e)=>t+(+e.price||0),0),pr
 function showReport(rep){if(rep)openModal(reportHTML(rep),true)}
 setInterval(()=>{if(S.view!=='room'||!S.run)return;const b=myBooth&&myBooth();if(b)bots.forEach(bt=>{const u=bt.userData;if(u.visiting===b&&u.arrived)runVisitor(u.name)});(S.offers||[]).forEach(o=>o.party&&runVisitor(o.party.name,'offer'))},2000);
 setInterval(wantCheck,8000);
-function walkTo(id){
+function walkTo(id){return window.teleportTo?teleportTo(id):walkPlan(id)}
+function walkPlan(id){
   let ok;
   if(S.sat)standUp();
   if(id==='desk')ok=planPath(player,'DK',[10,25.8]);
@@ -1791,7 +1792,7 @@ function walkTo(id){
   else if(id==='vip2')ok=planPath(player,'R2',[46,13.5]);
   else if(id==='lounge')ok=planPath(player,'LG',null);
   else{const b=booths.find(b=>b.v.id===id);const [g,f]=boothGoal(b);ok=planPath(player,g,f)}
-  $('#mapPanel').hidden=true;closeDrawer();if(!ok)toast('Couldn’t find a path from here. Step into an aisle and try again.');
+  return ok;
 }
 
 /* ---------- sitting ---------- */
@@ -1995,7 +1996,7 @@ function openDrawer(kind,id){
 function closeDrawer(){if(S.talkBot){S.talkBot.userData.wait=1.5;S.talkBot=null}const dbd=$('#dBody');delete dbd.dataset.vid;delete dbd.dataset.ctx;$('#world').classList.remove('dopen');S.side=null;S.sideV=null;$('#drawer').hidden=true;$('#dBody').innerHTML=''}
 function renderAgenda(el){
   const D=showData;el.innerHTML=`<div class="sec"><h3 style="font-size:22px">Tonight’s agenda</h3>${(D.program||[]).map(([t,n,now])=>`<div class="dirrow"><span class="mono" style="color:${now?'var(--gold)':'var(--mute)'};width:62px;flex:none">${t} PM</span><div class="t"><b>${esc(n)}</b></div>${now?'<span class="chip live">Live</span>':''}</div>`).join('')}</div>
-  <div class="sec"><div class="eyebrow">Rooms</div>${[['stage',D.stage?.title||'Main stage',D.stage?.speaker||''],...D.rooms.map((r,i)=>['vip'+(i+1),r.title,`VIP Room ${i+1} · ${r.speaker}`])].map(([id,t,s])=>`<div class="dirrow"><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div><button class="btn ghost sm" data-act="walkTo" data-id="${id}">Walk</button></div>`).join('')}</div>`;
+  <div class="sec"><div class="eyebrow">Rooms</div>${[['stage',D.stage?.title||'Main stage',D.stage?.speaker||''],...D.rooms.map((r,i)=>['vip'+(i+1),r.title,`VIP Room ${i+1} · ${r.speaker}`])].map(([id,t,s])=>`<div class="dirrow"><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div><button class="btn ghost sm" data-act="walkTo" data-id="${id}">Go</button></div>`).join('')}</div>`;
 }
 
 /* ================= booth (show + marketplace) ================= */
@@ -2702,13 +2703,14 @@ const ACT={
   tourEnd:()=>startTour(99),
   addrEdit:()=>{const t=$('#addr');if(t)CO.addr=t.value;CO.editAddr=!CO.editAddr;renderCheckout()},
   hudMenu:()=>{exitLock();const I=(id,ic,t,sub)=>`<button class="hmrow" data-act="hudGo" data-id="${id}"><span class="ic" aria-hidden="true">${ic}</span><span><b>${t}</b>${sub?`<small>${sub}</small>`:''}</span></button>`;
-    openModal(`<div class="sec hmenu2"><h2 style="margin-bottom:6px">${esc(showData?.name||'Menu')}</h2>
+    openModal(`<div class="sec hmenu2"><h2 style="margin-bottom:6px">${esc(showData?.name||'Menu')}</h2>${window.moneyRowHTML?moneyRowHTML():''}
      ${I('find','🔍','Find a card','Search every table at this show')}
      ${I('mine','🃏','My cards','What you brought, and what’s for sale')}
      ${I('map','🗺️','Map','See the rooms and jump to one')}
      ${I('agenda','📅','What’s on','Stage times and rooms')}
      ${I('toggleChat','💬','Chat','Talk to people near you')}
      ${I('voicePanel','🎙️','Voice','Talk out loud with people')}
+     ${I('whoShow','👥','People here','Who’s at this show right now')}
      ${I('leave','🚪','Leave show','')}</div>`)},
   hudGo:id=>{closeModal();if(id==='leave')return go('shows');setTimeout(()=>ACT[id](),30)},
   closeControls:()=>{$('#controls').hidden=true;relockAfterClick()},
@@ -2788,7 +2790,7 @@ const ACT={
   findSet:q=>{S.findQ=q;renderFind()},
   wantAdd:()=>{const q=(S.findQ||'').trim();if(!q)return;const ws=wantsOf();if(!ws.some(w=>w.toLowerCase()===q.toLowerCase()))ws.unshift(q.slice(0,60));ME.wants=ws.slice(0,30);save();renderFind();wantCheck();toast('Saved to your want list')},
   wantDel:i=>{wantsOf().splice(+i,1);save();renderFind();wantCheck()},
-  findWalk:id=>{closeDrawer();walkTo(id);toast(`Walking to ${VBY[id]?.name||'their table'}`)},
+  findWalk:id=>{closeDrawer();walkTo(id)},
   findOpen:id=>{const v=VBY[id];if(v)openTable(v,'show')},
   findView:p=>{const [vid,cid]=p.split('|');const v=VBY[vid];if(!v)return;S.vdetail[vid]=cid;openTable(v,'show');setTimeout(()=>openViewer(vid,cid),260)},
   report:id=>showReport((ME.reports||[]).find(r=>r.id===id)),
@@ -2949,8 +2951,9 @@ new MutationObserver(()=>{const cb=$('#chatbox'),open=!cb.hidden;document.body.c
 setTimeout(offerTick,15000);setInterval(offerTick,24000);
 </script>
 <script src="js/mp.js"></script>
+<script src="js/ux.js"></script>
 <div id="newver" hidden style="position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:99;background:var(--gold);color:var(--gold-ink,#04121f);border-radius:999px;padding:10px 18px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.5);cursor:pointer;font-size:15px" role="button">Slab Row just updated · tap to refresh</div>
-<script>(function(){var V="1797310987";function chk(){if(document.hidden)return;fetch("version.txt?"+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){t=(t||"").trim();if(t&&t!==V){var b=document.getElementById("newver");b.hidden=false;b.onclick=function(){location.reload()}}}).catch(function(){})}setInterval(chk,120000);document.addEventListener("visibilitychange",chk)})();</script>
+<script>(function(){var V="1797313399";function chk(){if(document.hidden)return;fetch("version.txt?"+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){t=(t||"").trim();if(t&&t!==V){var b=document.getElementById("newver");b.hidden=false;b.onclick=function(){location.reload()}}}).catch(function(){})}setInterval(chk,120000);document.addEventListener("visibilitychange",chk)})();</script>
 </body>
 </html>
 
