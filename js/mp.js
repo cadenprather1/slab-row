@@ -231,7 +231,7 @@ function liveInv(d){if(!d||!d.uid||d.uid===MP.uid||!Array.isArray(d.rows))return
   if(VW&&VW.vid===v.id&&gone.includes(VW.cid))toast('That card just sold');
   try{if(added.length||gone.length){const b=booths.find(b=>b.v===v);if(b&&S.view==='room'){if(added.length)rebuildBooth(v);else{gone.forEach(id=>{if(slabMeshes[id])slabMeshes[id].visible=false;if(CARO[id])CARO[id].visible=false});syncBooth(v)}}}}catch(e){}
   try{renderInv(v)}catch(e){}if(S.view==='market')try{renderMarketBody()}catch(e){}}
-function onMsg(ev,d){if(!d||d.uid===MP.uid||d.from===MP.uid)return;if(ev==='inv')return liveInv(d);if(ev==='q')return onQ(d);
+function onMsg(ev,d){if(!d||d.uid===MP.uid||d.from===MP.uid)return;if(ev==='inv')return liveInv(d);if(ev==='q')return onQ(d);if(ev==='stg')return onStg(d);
   if(ev==='pos'){const r=ensureRA(d.uid,MP.peers[d.uid]||{name:d.n,color:d.c,role:d.role});if(!r)return;const first=!r.t;r.t=d;if(first){r.av.position.set(d.x,d.y||0,d.z);r.av.rotation.y=d.r}r.av.visible=true;r.seen=performance.now()}
   else if(ev==='say'){const r=MP.ra[d.uid];if(r&&player&&r.av.position.distanceTo(player.position)<16){say(r.av,d.text,4200);nlog(d.n||r.name,d.text)}}
   else if(ev==='talk')onTalk(d);
@@ -240,11 +240,11 @@ function onMsg(ev,d){if(!d||d.uid===MP.uid||d.from===MP.uid)return;if(ev==='inv'
 function mpFrame(now){if(S.view!=='room'||!player||!MP.room)return;const dt=Math.min(.05,(now-(MP.lastF||now))/1000);MP.lastF=now;
   for(const r of Object.values(MP.ra)){if(!r.t)continue;const a=r.av,t=r.t,k=Math.min(1,dt*9);const dx=t.x-a.position.x,dz=t.z-a.position.z;
     if(Math.hypot(dx,dz)>8){a.position.set(t.x,t.y||0,t.z)}else{a.position.x+=dx*k;a.position.z+=dz*k;a.position.y+=((t.y||0)-a.position.y)*k}
-    let dr=t.r-a.rotation.y;dr=Math.atan2(Math.sin(dr),Math.cos(dr));a.rotation.y+=dr*k;a.userData.leanT=t.l||0;walkAnim(a,t.sp||0,dt);
+    let dr=t.r-a.rotation.y;dr=Math.atan2(Math.sin(dr),Math.cos(dr));a.rotation.y+=dr*k;a.userData.leanT=t.l||0;walkAnim(a,t.sp||0,dt);if(t.s)seatPose(a,true);else if(a.userData.seated)seatPose(a,false);
     if(peerLevel(r.uid)>.04)setSpeaking(a,180);
     if(now-r.seen>6000)a.visible=false}
   if(now-MP.sendT>110){const p=player.position,ry=player.rotation.y,mv=Math.hypot(p.x-MP.last.x,p.z-MP.last.z),idle=now-MP.sendT>1000;
-    if(mv>.02||Math.abs(ry-MP.last.r)>.04||idle){const sp=mv/((now-MP.sendT)/1000);MP.room.send('pos',{uid:MP.uid,n:ME.name,c:ME.color,role:ME.role,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:+ry.toFixed(3),sp:+Math.min(8,sp).toFixed(2),l:player.userData.leanT||0});MP.last={x:p.x,z:p.z,r:ry};MP.sendT=now}}
+    if(mv>.02||Math.abs(ry-MP.last.r)>.04||idle){const sp=mv/((now-MP.sendT)/1000);MP.room.send('pos',{uid:MP.uid,n:ME.name,c:ME.color,role:ME.role,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:+ry.toFixed(3),sp:+Math.min(8,sp).toFixed(2),l:player.userData.leanT||0,s:S.sat?1:0});MP.last={x:p.x,z:p.z,r:ry};MP.sendT=now}}
   if(now-(MP.boothT||0)>1000){MP.boothT=now;boothWatch()}}
 function boothWatch(){const b=typeof myBooth==='function'&&myBooth();if(!b||S.op)return;for(const r of Object.values(MP.ra)){const p=r.av.position,d=Math.hypot(p.x-b.x,p.z-(b.z+2));
   if(d<2.4){r.atBooth=(r.atBooth||0)+1;if(r.atBooth===2&&window.runVisitor)runVisitor(r.name);if(r.atBooth===2&&!(MP.alerted[r.uid]>Date.now())){MP.alerted[r.uid]=Date.now()+60000;showBoothAlert(r.av)}}else r.atBooth=0}}
@@ -384,7 +384,7 @@ ACT.visitReal=uid=>openReal(uid,'market');
 const RTC=window.RTC={peers:{},req:null};
 const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}];
 function sendRoom(ev,p){if(MP.room)MP.room.send(ev,{...p,from:MP.uid})}
-function peerLevel(uid){return RTC.peers[uid]?.level||0}
+function peerLevel(uid){return RTC.peers[uid]?.level||(window.STGP&&STGP[uid]?.level)||0}
 function realCall(){const c=VOICE.call;return c&&c.kind==='real'?c:null}
 function memberIds(c,all){return Object.keys(c.members).filter(u=>all||c.members[u].state!=='ringing')}
 function pName(uid){return MP.peers[uid]?.name||realCall()?.members[uid]?.name||'Someone'}
@@ -578,6 +578,181 @@ const _rs2=window.renderShows;window.renderShows=function(){_rs2();paintShowCoun
 const _authForm=FORMS.authForm;FORMS.authForm=async f=>{const signup=authMode==='signup',name=(f.name?.value||'').trim();await _authForm(f);if(signup&&MP.uid)NET.addActivity('join',{name:ME?.name||name}).catch(()=>{})};
 const _cs2=window.confirmSale;window.confirmSale=ACT.confirmSale=function(){if(!SO||SO.done)return;const o=S.offers.find(x=>x.id===SO.offerId),real=o&&o.real,price=SO.price,cds=o?o.cds.slice():[];_cs2();if(real)logSale(real.buyer_name,cds,price)};
 const _ca2=window.confirmAll;window.confirmAll=ACT.confirmAll=function(){const rows=(S.allRows||[]).filter(r=>r.o.real).map(r=>({b:r.o.real.buyer_name,cds:r.o.cds.slice(),amt:r.o.amt}));_ca2();rows.forEach(x=>logSale(x.b,x.cds,x.amt))};
+
+
+/* ================= live stage: host, speakers, raise hand, live audio =================
+   The host's browser is the source of truth for who is on stage. Audio is a mesh:
+   every speaker sends their mic to every other speaker and to everyone standing or
+   sitting in the stage area; the audience only listens. Fine for a few speakers and a
+   few dozen listeners; a relay service (LiveKit/Daily) is the step up for big crowds. */
+const STG=window.STG={host:null,hostName:'',speakers:[],hands:[],invites:[],muted:{},live:false,seen:0};
+const STGP=window.STGP={};let stgRole=null,stgZoneWas=false,stgTapNeeded=false;
+const STAGE_SPOTS=[0,-1.6,1.6,-3.2,3.2,-4.8],STAGE_MAX=6;
+const stgInZone=p=>!!p&&p.z<-20.2&&Math.abs(p.x)<24.5&&!(p.y>2.5);
+const meInStage=()=>S.view==='room'&&!!player&&stgInZone(player.position);
+const amSpk=()=>STG.live&&STG.speakers.some(x=>x.uid===MP.uid);
+const amHost=()=>STG.live&&STG.host===MP.uid;
+const roleOf=u=>STG.live&&STG.speakers.some(x=>x.uid===u)?'spk':'aud';
+function peerInStage(u){const r=MP.ra[u];return !!(r&&r.t&&performance.now()-(r.seen||0)<9000&&stgInZone(r.t))}
+function crowdIds(){return Object.keys(MP.peers).filter(u=>u!==MP.uid&&peerInStage(u)&&roleOf(u)==='aud')}
+function canHostHere(){const sh=SHOWS.find(x=>x.id===showData?.id);if(sh&&sh.db&&sh.hostId)return sh.hostId===MP.uid;return true}
+function stgState(){return {host:STG.host,hostName:STG.hostName,speakers:STG.speakers,hands:STG.hands,invites:STG.invites,muted:STG.muted,live:STG.live}}
+function stgSend(p){sendRoom('stg',p)}
+function stgPush(){if(STG.host!==MP.uid)return;stgSend({t:'state',s:stgState()});STG.seen=Date.now();stgApply()}
+function onStg(d){const from=d.from;
+  if(d.t==='rtc'){if(d.to===MP.uid)onStageRtc(d);return}
+  if(d.t==='state'){const x=d.s;if(!x)return;
+    if(STG.host===MP.uid&&STG.live&&x.live&&x.host!==MP.uid&&MP.uid<x.host){stgPush();return}/* two hosts at once: lower id keeps it */
+    if(!x.live&&STG.live&&STG.host!==from)return;/* an old host's "ended" can't end someone else's stage */
+    const was={spk:amSpk(),inv:STG.invites.includes(MP.uid),live:STG.live};
+    Object.assign(STG,{host:x.host,hostName:x.hostName||'',speakers:x.speakers||[],hands:x.hands||[],invites:x.invites||[],muted:x.muted||{},live:!!x.live,seen:Date.now()});
+    stgApply(was);return}
+  if(d.t==='sync'){if(amHost())stgSend({t:'state',s:stgState()});return}
+  if(d.to!==MP.uid||!amHost())return;/* everything below is a request to the host */
+  const name=d.name||nameOf(from);
+  if(d.t==='hand'){STG.hands=STG.hands.filter(h=>h.uid!==from);if(d.on&&roleOf(from)!=='spk'){STG.hands.push({uid:from,name,q:String(d.q||'').slice(0,140),t:Date.now()});toast(`✋ ${name} raised a hand`)}stgPush()}
+  else if(d.t==='accept'){if(!STG.invites.includes(from))return;STG.invites=STG.invites.filter(u=>u!==from);STG.hands=STG.hands.filter(h=>h.uid!==from);
+    if(STG.speakers.length>=STAGE_MAX){toast(`The stage is full (${STAGE_MAX} speakers)`);return stgPush()}if(!STG.speakers.some(x=>x.uid===from))STG.speakers.push({uid:from,name});toast(`${name} is on stage`);stgPush()}
+  else if(d.t==='decline'){STG.invites=STG.invites.filter(u=>u!==from);toast(`${name}: not right now`);stgPush()}
+  else if(d.t==='leave'){STG.speakers=STG.speakers.filter(x=>x.uid!==from);STG.hands=STG.hands.filter(h=>h.uid!==from);stgPush()}
+  else if(d.t==='mute'){STG.muted[from]=!!d.on;stgPush()}}
+/* react to a new stage state: walk up, step down, show the invite, redraw */
+function stgApply(was={}){
+  if(amSpk()){const i=STG.speakers.findIndex(x=>x.uid===MP.uid);if(!S.stg||S.stg.i!==i)goOnStage(i,!S.stg)}
+  else if(S.stg)stepOffStage(STG.live?'You’re back in the audience':'The stage ended');
+  if(STG.invites.includes(MP.uid)&&!was.inv){toast(`${STG.hostName||'The host'} invited you on stage`);try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}}
+  if(was.live&&!STG.live&&!amHost())toast('The stage ended');
+  if(VOICE.stream&&amSpk())VOICE.stream.getAudioTracks().forEach(t=>t.enabled=!STG.muted[MP.uid]);
+  renderStage(true)}
+function goOnStage(i,first){if(S.sat)standUp();if(S.tv)try{closeTable()}catch(e){}if(S.side)try{closeDrawer()}catch(e){}
+  const x=STAGE_SPOTS[i]??0;player.userData.path=[];player.userData.vy=0;player.position.set(x,1.1,-43.1);player.rotation.y=0;seatPose(player,false);
+  S.stg={i,x,cx:0,cy:5.2,cz:-49.2};cam.fp=false;cam.yaw=Math.PI;cam.look=.3;
+  if(first){requestMic().then(ok=>{if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>t.enabled=!STG.muted[MP.uid]);if(!ok)toast('Your mic is off, so the crowd can’t hear you. Allow the microphone to talk.')});toast(amHost()?'You’re live. Everyone at the stage can hear you.':'You’re on stage. Everyone at the stage can hear you.')}}
+function stepOffStage(msg){const x=S.stg?S.stg.x:0;S.stg=null;try{resizeWorld()}catch(e){}player.position.set(x,0,-40.9);player.rotation.y=Math.PI;cam.yaw=0;cam.look=.1;if(msg)toast(msg)}
+/* ---- host controls ---- */
+ACT.stgStart=()=>{if(STG.live&&STG.host!==MP.uid)return toast(`${STG.hostName} is already hosting the stage`);if(!canHostHere())return toast('Only this show’s host can start the stage');
+  Object.assign(STG,{live:true,host:MP.uid,hostName:ME.name,speakers:[{uid:MP.uid,name:ME.name}],hands:[],invites:[],muted:{}});STG.invT={};stgPush()};
+ACT.stgEnd=()=>{if(!amHost())return;closeModal();STG.live=false;STG.speakers=[];STG.hands=[];STG.invites=[];stgPush();toast('You ended the stage')};
+ACT.stgBring=uid=>{if(!amHost())return;if(STG.speakers.length+STG.invites.length>=STAGE_MAX)return toast(`The stage holds ${STAGE_MAX} speakers. Move someone down first.`);
+  if(!STG.invites.includes(uid)){STG.invites.push(uid);(STG.invT=STG.invT||{})[uid]=Date.now()}toast(`Invited ${nameOf(uid)} up`);stgPush();if(!$('#modal').hidden)stgPanel()};
+ACT.stgDown=uid=>{if(!amHost()||uid===MP.uid)return;STG.speakers=STG.speakers.filter(x=>x.uid!==uid);stgPush();if(!$('#modal').hidden)stgPanel()};
+ACT.stgDismiss=uid=>{if(!amHost())return;STG.hands=STG.hands.filter(h=>h.uid!==uid);STG.invites=STG.invites.filter(u=>u!==uid);stgPush();if(!$('#modal').hidden)stgPanel()};
+ACT.stgPanel=()=>stgPanel();
+function stgPanel(){if(!amHost())return;const crowd=crowdIds().filter(u=>!STG.hands.some(h=>h.uid===u)),mins=t=>{const m=Math.floor((Date.now()-t)/60000);return m<1?'just now':m+' min'};
+  const row=(u,name,sub,btns)=>`<div class="stgrow"><i class="av" style="background:${MP.peers[u]?.color||'#5a6a8a'}">${esc(initials(name))}</i><div><b>${esc(name)}</b>${sub?`<small>${sub}</small>`:''}</div><span>${btns}</span></div>`;
+  openModal(`<div class="sec"><h2>Your stage</h2><p class="mute">${STG.speakers.length} on stage · ${crowdIds().length+0} in the crowd</p></div>
+   <div class="sec"><div class="sectionlabel" style="margin:0">Hands up · ${STG.hands.length}</div>${STG.hands.length?STG.hands.map(h=>row(h.uid,h.name,`${h.q?`“${esc(h.q)}” · `:''}${mins(h.t)}`,STG.invites.includes(h.uid)?'<span class="mute" style="font-size:13px">Invited…</span>':`<button class="btn gold sm" data-act="stgBring" data-id="${h.uid}">Bring up</button><button class="btn ghost sm" data-act="stgDismiss" data-id="${h.uid}" aria-label="Lower hand">✕</button>`)).join(''):'<p class="mute" style="font-size:14px">No hands up yet. People at the stage can tap “Raise hand.”</p>'}</div>
+   <div class="sec"><div class="sectionlabel" style="margin:0">On stage · ${STG.speakers.length}/${STAGE_MAX}</div>${STG.speakers.map(x=>row(x.uid,x.name,x.uid===STG.host?'Host':STG.muted[x.uid]?'Muted':'',x.uid===MP.uid?'':`<button class="btn ghost sm" data-act="stgDown" data-id="${x.uid}">Move to crowd</button>`)).join('')}</div>
+   ${crowd.length?`<div class="sec"><div class="sectionlabel" style="margin:0">In the crowd</div>${crowd.slice(0,30).map(u=>row(u,nameOf(u),'',STG.invites.includes(u)?'<span class="mute" style="font-size:13px">Invited…</span>':`<button class="btn ghost sm" data-act="stgBring" data-id="${u}">Invite up</button>`)).join('')}</div>`:''}
+   <div class="sec"><button class="btn ghost" data-act="stgEnd" style="color:var(--orange)">End the stage for everyone</button></div>`)}
+/* ---- everyone else ---- */
+ACT.stgHand=()=>{if(!STG.live)return;const up=STG.hands.some(h=>h.uid===MP.uid);if(up){stgSend({t:'hand',to:STG.host,on:false,name:ME.name});STG.hands=STG.hands.filter(h=>h.uid!==MP.uid);renderStage(true);return toast('Hand lowered')}
+  openModal(`<div class="sec"><h2>Raise your hand</h2><p class="mute">${esc(STG.hostName)} will see it and can bring you up on stage to talk.</p>
+   <form data-form="stgHand" style="display:grid;gap:10px"><input name="q" maxlength="140" placeholder="What do you want to ask? (optional)" autocomplete="off"><button class="btn gold">✋ Raise hand</button></form></div>`);setTimeout(()=>$('#modal input[name=q]')?.focus(),60)};
+FORMS.stgHand=f=>{const q=f.q.value.trim();closeModal();if(!STG.live)return;stgSend({t:'hand',to:STG.host,on:true,q,name:ME.name});STG.hands=STG.hands.filter(h=>h.uid!==MP.uid).concat({uid:MP.uid,name:ME.name,q,t:Date.now()});renderStage(true);toast('Hand raised. Hang tight.')};
+ACT.stgAccept=()=>{if(!STG.invites.includes(MP.uid))return;stgSend({t:'accept',to:STG.host,name:ME.name});requestMic();renderStage(true,'accepting')};
+ACT.stgDecline=()=>{stgSend({t:'decline',to:STG.host,name:ME.name});STG.invites=STG.invites.filter(u=>u!==MP.uid);renderStage(true)};
+ACT.stgLeave=()=>{if(amHost())return stgPanel();stgSend({t:'leave',to:STG.host,name:ME.name});STG.speakers=STG.speakers.filter(x=>x.uid!==MP.uid);stgApply()};
+ACT.stgMute=()=>{if(!amSpk())return;const on=!STG.muted[MP.uid];STG.muted[MP.uid]=on;if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>t.enabled=!on);if(amHost())stgPush();else{stgSend({t:'mute',to:STG.host,on});renderStage(true)}};
+ACT.stgTap=()=>{stgTapNeeded=false;Object.values(STGP).forEach(P=>P.audio&&P.audio.play().catch(()=>{}));renderStage(true)};
+/* ---- live audio ---- */
+function closeSP(u){const P=STGP[u];if(!P)return;try{P.pc.close()}catch(e){}if(P.audio)P.audio.srcObject=null;delete STGP[u]}
+function startSP(u,caller,pid){closeSP(u);const pc=new RTCPeerConnection({iceServers:ICE}),P=STGP[u]={pc,uid:u,pid:pid||Math.random().toString(36).slice(2,10),rr:roleOf(u),q:[],level:0,t0:Date.now(),chain:Promise.resolve()};
+  pc.onicecandidate=e=>{if(e.candidate)stgSend({t:'rtc',to:u,pid:P.pid,cand:e.candidate.toJSON()})};
+  pc.ontrack=e=>{const st=e.streams[0]||new MediaStream([e.track]);if(!P.audio){P.audio=new Audio();P.audio.autoplay=true;P.audio.playsInline=true}P.audio.srcObject=st;P.audio.play().catch(()=>{stgTapNeeded=true;renderStage(true)});
+    try{const C=window.AudioContext||window.webkitAudioContext;RTC.ctx=RTC.ctx||new C();const src=RTC.ctx.createMediaStreamSource(st);P.an=RTC.ctx.createAnalyser();P.an.fftSize=512;P.buf=new Uint8Array(512);src.connect(P.an)}catch(err){}};
+  pc.onconnectionstatechange=()=>{P.state=pc.connectionState;if(pc.connectionState==='failed')closeSP(u)};
+  P.chain=P.chain.then(async()=>{if(roleOf(MP.uid)==='spk'){await requestMic();if(VOICE.stream)VOICE.stream.getAudioTracks().forEach(t=>{t.enabled=!STG.muted[MP.uid];pc.addTrack(t,VOICE.stream)});else if(caller)pc.addTransceiver('audio',{direction:'recvonly'})}
+    else if(caller)pc.addTransceiver('audio',{direction:'recvonly'});
+    if(caller){const off=await pc.createOffer();await pc.setLocalDescription(off);stgSend({t:'rtc',to:u,pid:P.pid,sdp:pc.localDescription.toJSON()})}}).catch(e=>console.error(e));
+  return P}
+function onStageRtc(d){let P=STGP[d.from];
+  if(d.sdp&&d.sdp.type==='offer'){if(!STG.live||(!meInStage()&&!amSpk()))return;P=startSP(d.from,false,d.pid)}
+  if(!P||P.pid!==d.pid)return;
+  P.chain=P.chain.then(async()=>{const pc=P.pc;if(d.sdp){await pc.setRemoteDescription(d.sdp);if(d.sdp.type==='offer'){const a=await pc.createAnswer();await pc.setLocalDescription(a);stgSend({t:'rtc',to:d.from,pid:P.pid,sdp:pc.localDescription.toJSON()})}
+      for(const x of P.q)await pc.addIceCandidate(x).catch(()=>{});P.q=[]}
+    if(d.cand){if(pc.remoteDescription)await pc.addIceCandidate(d.cand).catch(()=>{});else P.q.push(d.cand)}}).catch(e=>console.error(e))}
+function stageTargets(){if(!STG.live||!(meInStage()||amSpk()))return [];const ids=Object.keys(MP.peers).filter(u=>u!==MP.uid);
+  return roleOf(MP.uid)==='spk'?ids.filter(u=>roleOf(u)==='spk'||peerInStage(u)):ids.filter(u=>roleOf(u)==='spk')}
+function stageTick(){
+  if(S.view!=='room'||!MP.room){if(STG.live&&amHost()){STG.live=false;stgPush()}else if(amSpk())stgSend({t:'leave',to:STG.host,name:ME.name});Object.keys(STGP).forEach(closeSP);if(S.stg)S.stg=null;STG.live=false;stgRole=null;renderStage();return}
+  const inZ=meInStage();if(inZ&&!stgZoneWas)stgSend({t:'sync'});stgZoneWas=inZ;
+  if(amHost()){let ch=false;const here=u=>u===MP.uid||!!MP.peers[u];
+    const sp=STG.speakers.filter(x=>here(x.uid)),hd=STG.hands.filter(h=>here(h.uid)&&roleOf(h.uid)!=='spk'),iv=STG.invites.filter(u=>here(u)&&Date.now()-((STG.invT||{})[u]||Date.now())<45000);
+    if(sp.length!==STG.speakers.length||hd.length!==STG.hands.length||iv.length!==STG.invites.length){STG.speakers=sp;STG.hands=hd;STG.invites=iv;ch=true}
+    if(ch||Date.now()-STG.seen>5000)stgPush()}
+  else if(STG.live&&(Date.now()-STG.seen>16000||(STG.host&&!MP.peers[STG.host]&&Date.now()-STG.seen>6000))){const was={live:true,spk:amSpk()};STG.live=false;STG.speakers=[];stgApply(was)}
+  const me=roleOf(MP.uid);if(me!==stgRole){Object.keys(STGP).forEach(closeSP);stgRole=me}
+  const want=new Set(stageTargets());
+  for(const u of Object.keys(STGP)){const P=STGP[u];if(!want.has(u)||P.rr!==roleOf(u)||(P.state!=='connected'&&Date.now()-P.t0>15000))closeSP(u)}
+  for(const u of want){if(STGP[u])continue;if(me==='spk'&&(roleOf(u)==='aud'||MP.uid<u))startSP(u,true)}
+  renderStage()}
+setInterval(stageTick,1000);
+setInterval(()=>{for(const P of Object.values(STGP)){if(P.an){P.an.getByteTimeDomainData(P.buf);let x=0;for(let i=0;i<P.buf.length;i++){const v=(P.buf[i]-128)/128;x+=v*v}P.level=Math.sqrt(x/P.buf.length)}}
+  if(amSpk()&&!STG.muted[MP.uid]&&VOICE.an){const l=micLevel();STG.myLevel=l;if(l>.045&&player)setSpeaking(player,200)}else STG.myLevel=0;
+  document.querySelectorAll('#stgTiles [data-u]').forEach(el=>{const u=el.dataset.u,l=u===MP.uid?STG.myLevel:peerLevel(u);el.classList.toggle('talk',l>.04&&!STG.muted[u])})},160);
+document.addEventListener('pointerdown',()=>{for(const P of Object.values(STGP)){if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}},true);
+/* ---- what people see ---- */
+const STGCSS=document.createElement('style');STGCSS.textContent=`
+#stgTiles{position:absolute;z-index:3;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top,0px));display:flex;gap:10px;align-items:flex-start;max-width:calc(100vw - 20px);overflow-x:auto;padding:8px 12px;background:rgba(4,7,14,.72);border:1px solid rgba(120,150,210,.25);border-radius:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);pointer-events:auto}
+#stgTiles .live{display:grid;justify-items:center;align-content:center;gap:2px;font-family:var(--f-mono);font-size:10px;letter-spacing:.14em;color:#ff8a8f;padding-right:4px;border-right:1px solid rgba(120,150,210,.2);margin-right:2px;min-width:58px;align-self:stretch}
+#stgTiles .live b{font-size:15px;color:var(--ink);letter-spacing:0;font-family:var(--f-body)}
+.stile{display:grid;justify-items:center;gap:3px;width:62px;flex:none}
+.stile i{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:15px;color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.12);transition:box-shadow .12s}
+.stile.talk i{box-shadow:0 0 0 3px var(--go),0 0 16px rgba(60,207,126,.6)}
+.stile b{font-size:11.5px;font-weight:700;max-width:62px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stile small{font-size:10px;color:var(--mute);line-height:1}.stile.me b{color:var(--gold)}
+#stgBar{position:absolute;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(58px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);background:rgba(6,10,20,.92);border:1px solid rgba(120,150,210,.3);border-radius:999px;padding:7px 8px 7px 16px;pointer-events:auto;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+#stgBar.inv{border-color:var(--gold);border-radius:16px;padding:10px 12px}
+#stgBar .t{font-weight:700;font-size:14px}#stgBar .t small{display:block;font-weight:500;color:var(--mute);font-size:12px}
+#stgBar .btn{border-radius:999px;padding:9px 16px}
+.stgrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.stgrow:last-child{border:0}
+.stgrow .av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:13px;color:#fff}
+.stgrow b{display:block;font-size:15px}.stgrow small{color:var(--mute);font-size:12.5px}.stgrow>span{display:flex;gap:6px}
+body.stagelive #next,body.stagelive #onscreen,body.stagelive #caption,body.stagelive #whochip{display:none!important}
+body.stginv #offers{display:none!important}
+body.stagelive #offers{top:auto!important;bottom:calc(214px + env(safe-area-inset-bottom,0px))!important}
+@media (min-width:721px) and (pointer:fine){body.stagelive #offers{bottom:calc(112px + env(safe-area-inset-bottom,0px))!important}}
+@media (max-width:720px),(pointer:coarse){#stgTiles{top:calc(64px + env(safe-area-inset-top,0px));gap:6px;padding:6px 8px}.stile{width:54px}.stile i{width:38px;height:38px;font-size:13px}#stgTiles .live{min-width:46px}
+  #stgBar{bottom:calc(154px + env(safe-area-inset-bottom,0px));flex-wrap:nowrap;gap:6px;padding:6px 6px 6px 12px;white-space:nowrap}#stgBar.inv{flex-wrap:wrap;white-space:normal}#stgBar .btn{padding:8px 12px;font-size:13.5px}#stgBar .t{font-size:13px}#stgBar .t small{font-size:11px}body.stagelive .prompt{bottom:calc(214px + env(safe-area-inset-bottom,0px))!important}}`;
+document.head.appendChild(STGCSS);
+let stgLastHTML='';
+function renderStage(force,mode){let tiles=$('#stgTiles'),bar=$('#stgBar');const w=$('#world');if(!w)return;
+  if(!tiles){w.insertAdjacentHTML('beforeend','<div id="stgTiles" hidden></div><div id="stgBar" hidden></div>');tiles=$('#stgTiles');bar=$('#stgBar')}
+  const show=S.view==='room'&&(meInStage()||amSpk());document.body.classList.toggle('stagelive',show&&STG.live);
+  if(!show){tiles.hidden=bar.hidden=true;stgLastHTML='';document.body.classList.remove('stginv');return}
+  const colorOf=u=>u===MP.uid?(ME.color||ACC_HEX()):(MP.peers[u]?.color||'#5a6a8a');
+  const listening=crowdIds().length+(amSpk()?0:1),hands=STG.hands.length;
+  const T=STG.live?`<div class="live"><span>● LIVE</span><b>${listening}</b><span>${listening===1?'LISTENER':'LISTENING'}</span></div>`+STG.speakers.map(x=>`<div class="stile ${x.uid===MP.uid?'me':''}" data-u="${x.uid}"><i style="background:${colorOf(x.uid)}">${esc(initials(x.name))}</i><b>${x.uid===MP.uid?'You':esc(x.name)}</b><small>${STG.muted[x.uid]?'🔇 muted':x.uid===STG.host?'Host':'&nbsp;'}</small></div>`).join(''):'';
+  const myHand=STG.hands.some(h=>h.uid===MP.uid),inv=STG.invites.includes(MP.uid),muted=!!STG.muted[MP.uid];
+  let B='',cls='';
+  if(!STG.live)B=canHostHere()?`<span class="t">Nothing live on stage<small>Go live and talk to everyone here</small></span><button class="btn gold" data-act="stgStart">🎙 Start the stage</button>`:`<span class="t">Nothing live on stage right now<small>The host will start it soon</small></span>`;
+  else if(amHost())B=`<button class="btn ${muted?'gold':'ghost'}" data-act="stgMute">${muted?'🔇 Unmute':'🎙 Mute'}</button><button class="btn gold" data-act="stgPanel">✋ Hands${hands?` · ${hands}`:''}</button><button class="btn ghost" data-act="stgPanel">Manage</button>`;
+  else if(amSpk())B=`<button class="btn ${muted?'gold':'ghost'}" data-act="stgMute">${muted?'🔇 Unmute':'🎙 Mute'}</button><button class="btn ghost" data-act="stgLeave">Leave stage</button>`;
+  else if(inv){cls='inv';B=mode==='accepting'?`<span class="t">Heading up…</span>`:`<span class="t">${esc(STG.hostName)} invited you on stage<small>Everyone here will hear you</small></span><button class="btn gold" data-act="stgAccept">Go on stage</button><button class="btn ghost" data-act="stgDecline">Not now</button>`}
+  else B=`${stgTapNeeded?`<button class="btn gold" data-act="stgTap">🔊 Tap to hear the stage</button>`:`<span class="t">🔊 Listening${myHand?'<small>Your hand is up</small>':''}</span>`}<button class="btn ${myHand?'ghost':'gold'}" data-act="stgHand">${myHand?'Lower hand':'✋ Raise hand'}</button>`;
+  document.body.classList.toggle('stginv',cls==='inv');
+  const html=T+'|'+cls+'|'+B;if(!force&&html===stgLastHTML)return;stgLastHTML=html;
+  tiles.innerHTML=T;tiles.hidden=!STG.live;bar.className=cls;bar.innerHTML=B;bar.hidden=false}
+function ACC_HEX(){return '#3db5ff'}
+/* the big screen behind the stage shows who's speaking */
+window.stageScreen=function(x,w,h,t){if(!STG.live||!STG.speakers.length)return false;
+  x.fillStyle='#05080f';x.fillRect(0,0,w,h);const g=x.createRadialGradient(w/2,h*.45,40,w/2,h*.45,w*.7);g.addColorStop(0,'#13223f');g.addColorStop(1,'#05080f');x.fillStyle=g;x.fillRect(0,0,w,h);
+  x.fillStyle='#ff3b47';x.beginPath();x.arc(70,62,11,0,7);x.fill();x.fillStyle='#fff';x.font='800 34px Montserrat, Arial';x.textAlign='left';x.textBaseline='middle';x.fillText('LIVE ON STAGE',94,63);
+  x.font='600 24px Figtree, Arial';x.fillStyle='#8f9bb6';x.textAlign='right';x.fillText(`Hosted by ${STG.hostName}`,w-60,63);
+  const n=STG.speakers.length,R=n<=2?120:n<=4?96:78,gap=R*2.7,x0=w/2-(n-1)*gap/2,cy=h*.5;
+  STG.speakers.forEach((sp,i)=>{const cx=x0+i*gap,u=sp.uid,l=u===MP.uid?STG.myLevel:peerLevel(u),talk=l>.04&&!STG.muted[u];
+    if(talk){x.strokeStyle='#3ccf7e';x.lineWidth=12;x.beginPath();x.arc(cx,cy,R+12+Math.sin(t*12)*3,0,7);x.stroke()}
+    x.fillStyle=u===MP.uid?(ME.color||'#3db5ff'):(MP.peers[u]?.color||'#5a6a8a');x.beginPath();x.arc(cx,cy,R,0,7);x.fill();
+    x.fillStyle='#fff';x.textAlign='center';x.font=`800 ${Math.round(R*.7)}px Montserrat, Arial`;x.fillText(initials(sp.name),cx,cy+4);
+    x.font='700 30px Figtree, Arial';x.fillText(sp.name.length>16?sp.name.slice(0,15)+'…':sp.name,cx,cy+R+44);
+    x.font='500 22px Figtree, Arial';x.fillStyle=STG.muted[u]?'#ff6b74':'#8f9bb6';x.fillText(STG.muted[u]?'Muted':u===STG.host?'Host':'Speaker',cx,cy+R+78)});
+  const hands=STG.hands.length;x.textAlign='center';x.font='600 24px Figtree, Arial';x.fillStyle='#8f9bb6';x.fillText(hands?`✋ ${hands} hand${hands>1?'s':''} up`:'Raise your hand to ask a question',w/2,h-48);return true};
+/* the stage drawer shows the real stage when it's live */
+const _rsess=window.renderSession;window.renderSession=function(el,key){if(key!=='stage'||!STG.live)return _rsess(el,key);
+  el.innerHTML=`<div class="sec"><span class="eyebrow" style="color:var(--red)">● Live on stage</span><h3 style="font-size:23px;margin-top:4px">Hosted by ${esc(STG.hostName)}</h3><p class="mute">${STG.speakers.map(x=>esc(x.name)).join(', ')} ${STG.speakers.length>1?'are':'is'} talking. Everyone at the stage hears them.</p>
+   ${amSpk()?'':`<button class="btn gold" data-act="stgHand" style="justify-self:start">${STG.hands.some(h=>h.uid===MP.uid)?'Lower hand':'✋ Raise hand'}</button>`}
+   ${S.sat?'<button class="btn ghost sm" data-act="standUp" style="justify-self:start">Stand up</button>':''}</div>`};
 
 /* ================= start ================= */
 (async()=>{$('#topbar').hidden=true;$('#app').innerHTML='<div class="auth"><p class="mute">Loading…</p></div>';
